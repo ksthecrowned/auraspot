@@ -312,6 +312,20 @@ export async function getSaspayPayoutStatus(
 }
 
 // X-Webhook-Signature is the hex HMAC-SHA256 of "<timestamp>.<raw body>".
+const ACTIONABLE_WEBHOOK_EVENTS = new Set([
+  'transaction.success',
+  'transaction.failed',
+  'transaction.cancelled',
+]);
+
+// The dashboard pings the URL with webhook.test, signed by a secret that is
+// shown only after the webhook is saved. That ping must get a 2xx or SasPay
+// refuses the URL. Only the events below can move money, so only they require
+// a signature.
+export function saspayWebhookRequiresSignature(event: string | null) {
+  return event !== null && ACTIONABLE_WEBHOOK_EVENTS.has(event);
+}
+
 export function verifySaspaySignature(input: {
   secret: string;
   rawBody: string;

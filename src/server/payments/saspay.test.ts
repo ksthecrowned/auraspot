@@ -16,6 +16,7 @@ const {
   payoutToPaymentStatus,
   saspayErrorMessage,
   saspayPayoutMethod,
+  saspayWebhookRequiresSignature,
   saspayWebhookTarget,
   splitCustomerName,
   unwrapSaspay,
@@ -92,6 +93,19 @@ describe('verifySaspaySignature', () => {
         nowSeconds: NOW + 301,
       })
     ).toBe(false);
+  });
+});
+
+describe('saspayWebhookRequiresSignature', () => {
+  test('asks for a signature only on events that move money', () => {
+    expect(saspayWebhookRequiresSignature('transaction.success')).toBe(true);
+    expect(saspayWebhookRequiresSignature('transaction.failed')).toBe(true);
+    expect(saspayWebhookRequiresSignature('transaction.cancelled')).toBe(true);
+  });
+
+  test('accepts the dashboard reachability ping without a signature', () => {
+    expect(saspayWebhookRequiresSignature('webhook.test')).toBe(false);
+    expect(saspayWebhookRequiresSignature(null)).toBe(false);
   });
 });
 
