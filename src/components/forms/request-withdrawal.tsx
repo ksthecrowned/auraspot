@@ -116,7 +116,7 @@ export default function RequestWithdrawalForm({ page }: { page: PageData }) {
               <label
                 key={item.value}
                 className={cn(
-                  'flex cursor-pointer items-center justify-center rounded-xl border-2 px-3 py-2.5 font-medium text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/40',
+                  'flex cursor-pointer items-center justify-center rounded-xl border-2 px-3 py-2.5 font-medium text-sm transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring/40',
                   operator === item.value
                     ? 'border-foreground'
                     : 'border-border hover:border-foreground/30'
