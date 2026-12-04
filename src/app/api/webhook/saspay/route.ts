@@ -1,4 +1,5 @@
 import { env } from '@/env.mjs';
+import { alertAdmin } from '@/lib/alert-admin';
 import {
   saspayWebhookRequiresSignature,
   saspayWebhookTarget,
@@ -61,7 +62,11 @@ export async function POST(request: Request) {
     } else {
       await syncPayment(target);
     }
-  } catch {
+  } catch (err) {
+    alertAdmin(
+      'Erreur webhook SasPay',
+      `${err instanceof Error ? err.message : String(err)}`
+    ).catch(() => null);
     return Response.json({ error: 'retry' }, { status: 503 });
   }
   return Response.json({ ok: true });

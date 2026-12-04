@@ -1,6 +1,15 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { link, personalityClaim, personalityManager } from '../schema';
+
+function generateVerificationCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = 'AURA-';
+  for (let i = 0; i < 8; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
 import { invalidateProfileLinkCache } from './link';
 import { getViewsSinceByLinks } from './link-view';
 import {
@@ -336,6 +345,7 @@ export const getClaimPageContext = async (
         evidenceUrls: true,
         status: true,
         reviewNote: true,
+        verificationCode: true,
         createdAt: true,
       },
       orderBy: (table, { desc }) => desc(table.createdAt),
@@ -409,6 +419,7 @@ export const submitPersonalityClaim = async (input: {
         statement: input.statement,
         evidenceUrls: input.evidenceUrls,
         status: 'PENDING',
+        verificationCode: generateVerificationCode(),
         updatedAt: new Date(),
       })
       .where(eq(personalityClaim.id, openClaim.id))
@@ -432,6 +443,7 @@ export const submitPersonalityClaim = async (input: {
       statement: input.statement,
       evidenceUrls: input.evidenceUrls,
       status: 'PENDING',
+      verificationCode: generateVerificationCode(),
     })
     .returning({
       id: personalityClaim.id,
@@ -453,6 +465,7 @@ export const listClaimsForReview = async () => {
       evidenceUrls: true,
       status: true,
       reviewNote: true,
+      verificationCode: true,
       createdAt: true,
     },
     with: {
@@ -538,6 +551,7 @@ async function grantPersonalityManagement(
     .update(link)
     .set({
       claimStatus: 'claimed',
+      verificationStatus: 'verified',
       updatedAt: new Date(),
     })
     .where(eq(link.id, personalityId));

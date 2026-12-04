@@ -1,0 +1,1 @@
+ALTER TABLE "personality_claim" ADD COLUMN "verification_code" text;

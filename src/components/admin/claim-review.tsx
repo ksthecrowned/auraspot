@@ -101,6 +101,11 @@ function ClaimCard({ claim }: { claim: Claim }) {
       <p className="text-muted-foreground text-sm">
         {RELATIONSHIP_LABEL[claim.relationship]}
       </p>
+      {claim.verificationCode && (
+        <p className="mt-3 font-mono text-sm text-muted-foreground">
+          Code : {claim.verificationCode}
+        </p>
+      )}
       <p className="mt-3 whitespace-pre-wrap text-sm">{claim.statement}</p>
       {claim.evidenceUrls.length > 0 && (
         <ul className="mt-3 flex flex-col gap-1">

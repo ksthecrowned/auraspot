@@ -1,3 +1,4 @@
+import { alertAdmin } from '@/lib/alert-admin';
 import { syncPayment } from '@/server/db/utils/support';
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
@@ -11,7 +12,12 @@ export async function POST(request: Request) {
   } | null;
   const providerReference = body?.transaction?.id;
   if (providerReference && UUID_RE.test(providerReference)) {
-    await syncPayment({ providerReference }).catch(() => null);
+    await syncPayment({ providerReference }).catch((err) => {
+      alertAdmin(
+        'Erreur webhook Airtel',
+        `providerReference: ${providerReference}\n${err instanceof Error ? err.message : String(err)}`
+      ).catch(() => null);
+    });
   }
   return Response.json({ ok: true });
 }

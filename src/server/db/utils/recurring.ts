@@ -1,8 +1,8 @@
 import { SUPPORT_CURRENCY } from '@/lib/money';
 import { canReceiveSupport } from '@/lib/support-eligibility';
-import { and, eq, isNotNull, lte } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, lte } from 'drizzle-orm';
 import { db } from '../db';
-import { link, payment, recurringSupport, support } from '../schema';
+import { link, payment, paymentEvent, recurringSupport, support, user } from '../schema';
 import { notifyRenewalRequested } from './recurring-emails';
 import {
   RENEWAL_RETRY_DAYS,
@@ -10,7 +10,7 @@ import {
   insertPendingPayment,
   syncPayment,
 } from './support';
-import { sendDedicationDigests } from './support-emails';
+import { notifyPendingPayment, sendDedicationDigests } from './support-emails';
 import { activeGoalId, closeExpiredGoals } from './support-goal';
 
 // Mobile money cannot debit a wallet without the payer's PIN. A monthly
@@ -118,6 +118,69 @@ async function renewPlan(plan: {
   return true;
 }
 
+const REMINDER_AFTER_MS = 2 * 60 * 60 * 1000; // 2 h
+
+async function sendPendingPaymentReminders() {
+  const reminderAfter = new Date(Date.now() - REMINDER_AFTER_MS);
+  const staleBefore = new Date(Date.now() - STALE_PENDING_MS);
+
+  const candidates = await db
+    .select({
+      id: payment.id,
+      amount: payment.amount,
+      userEmail: user.email,
+      personalityName: link.name,
+    })
+    .from(payment)
+    .innerJoin(support, eq(payment.supportId, support.id))
+    .innerJoin(link, eq(support.personalityId, link.id))
+    .innerJoin(user, eq(support.userId, user.id))
+    .where(
+      and(
+        eq(payment.status, 'pending'),
+        lte(payment.createdAt, reminderAfter),
+        gte(payment.createdAt, staleBefore)
+      )
+    );
+
+  if (candidates.length === 0) return { reminded: 0 };
+
+  const reminderEventIds = candidates.map((c) => `reminder:${c.id}`);
+  const alreadyReminded = await db
+    .select({ eventId: paymentEvent.eventId })
+    .from(paymentEvent)
+    .where(inArray(paymentEvent.eventId, reminderEventIds));
+
+  const remindedIds = new Set(
+    alreadyReminded.map((r) => r.eventId.replace('reminder:', ''))
+  );
+
+  let reminded = 0;
+  for (const row of candidates) {
+    if (remindedIds.has(row.id)) continue;
+    try {
+      await notifyPendingPayment({
+        paymentId: row.id,
+        email: row.userEmail,
+        personalityName: row.personalityName,
+        amount: row.amount,
+      });
+      await db
+        .insert(paymentEvent)
+        .values({
+          eventId: `reminder:${row.id}`,
+          providerReference: row.id,
+          status: 'pending',
+        })
+        .onConflictDoNothing();
+      reminded += 1;
+    } catch {
+      // Best-effort : la prochaine exécution du cron réessaiera.
+    }
+  }
+  return { reminded };
+}
+
 // Requests the due monthly payments, for everyone (cron) or one supporter
 // (when they open their history).
 export async function renewDuePlans(filter: { userId?: string } = {}) {
@@ -160,5 +223,6 @@ export async function runRecurringRenewals() {
   const goalsClosed = await closeExpiredGoals();
   const renewals = await renewDuePlans();
   const dedicationEmails = await sendDedicationDigests();
-  return { closed, goalsClosed, dedicationEmails, ...renewals };
+  const reminders = await sendPendingPaymentReminders();
+  return { closed, goalsClosed, dedicationEmails, reminders, ...renewals };
 }

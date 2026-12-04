@@ -1,8 +1,10 @@
 import GoalReachedEmail from '@/components/emails/goal-reached';
+import PaymentReminderEmail from '@/components/emails/payment-reminder';
 import SupportMessagesEmail from '@/components/emails/support-messages';
 import SupportThankedEmail from '@/components/emails/support-thanked';
 import { formatFcfa } from '@/lib/money';
 import { firstNameOf } from '@/lib/personality';
+import { SITE_URL } from '@/lib/site';
 import { sendEmail } from '@/server/emails';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '../db';
@@ -136,6 +138,23 @@ export async function notifySupportThanked(supportId: string) {
       personalityName: row.personality.name,
       slug: row.personality.link,
       reply: row.thankYouReply,
+    }),
+  });
+}
+
+export async function notifyPendingPayment(input: {
+  paymentId: string;
+  email: string;
+  personalityName: string;
+  amount: number;
+}) {
+  await deliver({
+    to: [input.email],
+    subject: `Votre don à ${input.personalityName} n'est pas finalisé`,
+    react: PaymentReminderEmail({
+      personalityName: input.personalityName,
+      amount: formatFcfa(input.amount),
+      checkoutUrl: `${SITE_URL}/support/checkout/${input.paymentId}`,
     }),
   });
 }

@@ -194,6 +194,9 @@ export const ledgerEntry = pgTable(
     entryType: text('entry_type', { enum: ledgerEntryTypes }).notNull(),
     amount: integer('amount').notNull(),
     currency: text('currency').default('XAF').notNull(),
+    // Commission rate (basis points) locked at the time of the donation.
+    // Only set on 'credit' entries; null for pre-migration rows.
+    commissionBps: integer('commission_bps'),
     idempotencyKey: text('idempotency_key').notNull().unique(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()

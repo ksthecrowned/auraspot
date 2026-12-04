@@ -1,3 +1,4 @@
+import { alertAdmin } from '@/lib/alert-admin';
 import { bioFromPlainText, plainTextFromBio } from '@/lib/admin-fiche';
 import { slugifyPersonalityName } from '@/lib/personality';
 import {
@@ -454,6 +455,12 @@ export const createPersonalityReport = async (input: {
   const row = inserted[0];
   if (!row) {
     return { ok: false as const, error: 'not-found' as const };
+  }
+  if (input.reason === 'impersonation') {
+    alertAdmin(
+      `Usurpation signalée : /${input.slug}`,
+      `Fiche : /${input.slug}\nDétails : ${input.details}`
+    ).catch(() => null);
   }
   return { ok: true as const, report: row };
 };

@@ -7,6 +7,7 @@ import {
   MIN_SUPPORT_AMOUNT,
   NYOLE_HOLD_DAYS,
   SUPPORT_CURRENCY,
+  blendedCommissionBps,
   commissionBpsFor,
   founderOfferEndsAt,
   splitWithdrawal,
@@ -78,6 +79,8 @@ import { canReceiveSupport } from '@/lib/support-eligibility';
 import { notifyPlanPaused } from './recurring-emails';
 import { notifyWithdrawalReviewed } from './withdrawal-emails';
 
+type Tx = Pick<typeof db, 'insert' | 'update'>;
+
 function isUniqueViolation(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) {
     return false;
@@ -91,14 +94,8 @@ function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
-async function insertLedgerOnce(values: typeof ledgerEntry.$inferInsert) {
-  try {
-    await db.insert(ledgerEntry).values(values);
-  } catch (error) {
-    if (!isUniqueViolation(error)) {
-      throw error;
-    }
-  }
+async function insertLedgerOnce(tx: Tx, values: typeof ledgerEntry.$inferInsert) {
+  await tx.insert(ledgerEntry).values(values).onConflictDoNothing();
 }
 
 export const getSupportPage = async (slug: string) => {
@@ -393,6 +390,31 @@ export const createSupportCheckout = async (input: {
     return { error: 'account-required' as const };
   }
 
+  // Prevent duplicate support rows from a double-submit (60-second window,
+  // authenticated one-time donations only).
+  if (input.userId && input.interval === 'once') {
+    const recent = await db
+      .select({ paymentId: payment.id })
+      .from(payment)
+      .innerJoin(support, eq(payment.supportId, support.id))
+      .where(
+        and(
+          eq(support.personalityId, personalityRow.id),
+          eq(support.userId, input.userId),
+          eq(support.amount, input.amount),
+          eq(payment.status, 'pending'),
+          gte(payment.createdAt, new Date(Date.now() - 60_000))
+        )
+      )
+      .limit(1);
+    if (recent[0]) {
+      return {
+        paymentId: recent[0].paymentId,
+        checkoutPath: `/support/checkout/${recent[0].paymentId}`,
+      };
+    }
+  }
+
   let recurringSupportId: string | null = null;
   if (input.interval === 'month' && input.userId) {
     const plan = await insertActivePlan({
@@ -507,23 +529,15 @@ async function saspayCheckoutAction(row: {
   }
 }
 
-async function recordPaymentEvent(input: {
-  eventId: string;
-  providerReference: string;
-  status: PaymentStatus;
-}) {
-  try {
-    await db.insert(paymentEvent).values(input);
-    return true;
-  } catch (error) {
-    if (isUniqueViolation(error)) {
-      return false;
-    }
-    throw error;
-  }
+async function recordPaymentEvent(
+  tx: Tx,
+  input: { eventId: string; providerReference: string; status: PaymentStatus }
+) {
+  await tx.insert(paymentEvent).values(input).onConflictDoNothing();
 }
 
 async function writePaymentLedger(
+  tx: Tx,
   row: {
     id: string;
     amount: number;
@@ -531,21 +545,23 @@ async function writePaymentLedger(
     supportId: string;
     personalityId: string;
   },
-  status: 'success' | 'refunded'
+  status: 'success' | 'refunded',
+  commissionBps?: number
 ) {
   if (status === 'success') {
-    await insertLedgerOnce({
+    await insertLedgerOnce(tx, {
       personalityId: row.personalityId,
       supportId: row.supportId,
       paymentId: row.id,
       entryType: 'credit',
       amount: row.amount,
       currency: row.currency,
+      commissionBps,
       idempotencyKey: `payment:${row.id}:credit`,
     });
     return;
   }
-  await insertLedgerOnce({
+  await insertLedgerOnce(tx, {
     personalityId: row.personalityId,
     supportId: row.supportId,
     paymentId: row.id,
@@ -558,26 +574,27 @@ async function writePaymentLedger(
 
 // First payment failed: the plan never started, cancel it. Renewal failed:
 // retry in a few days, pause after MAX_RENEWAL_FAILURES.
-async function handlePlanPaymentFailure(planId: string) {
+// Returns true if the plan was paused and a notification should be sent.
+async function applyPlanFailureTx(tx: Tx, planId: string): Promise<boolean> {
   const plan = await db.query.recurringSupport.findFirst({
     where: (table, { eq: equals }) => equals(table.id, planId),
     columns: { status: true, failedAttempts: true },
   });
   if (plan?.status !== 'active') {
-    return;
+    return false;
   }
   if (!(await planHasSuccessfulPayment(planId))) {
-    await db
+    await tx
       .update(recurringSupport)
       .set({ status: 'cancelled', nextChargeAt: null, updatedAt: new Date() })
       .where(eq(recurringSupport.id, planId));
-    return;
+    return false;
   }
   const failedAttempts = plan.failedAttempts + 1;
   const paused = failedAttempts >= MAX_RENEWAL_FAILURES;
   const retryAt = new Date();
   retryAt.setDate(retryAt.getDate() + RENEWAL_RETRY_DAYS);
-  await db
+  await tx
     .update(recurringSupport)
     .set({
       failedAttempts,
@@ -586,9 +603,7 @@ async function handlePlanPaymentFailure(planId: string) {
       updatedAt: new Date(),
     })
     .where(eq(recurringSupport.id, planId));
-  if (paused) {
-    await notifyPlanPaused(planId).catch(() => null);
-  }
+  return paused;
 }
 
 export const applyPaymentEvent = async (input: {
@@ -623,14 +638,25 @@ export const applyPaymentEvent = async (input: {
           recurringSupportId: true,
           goalId: true,
         },
+        with: {
+          personality: { columns: { founderSince: true } },
+        },
       },
     },
   });
   if (!row?.support) {
     return { error: 'not-found' as const };
   }
+  const commissionBpsAtPayment =
+    input.status === 'success'
+      ? commissionBpsFor(
+          row.support.personality?.founderSince ?? null,
+          new Date(),
+          supportCommissionBps()
+        )
+      : undefined;
   if (row.status === input.status) {
-    await recordPaymentEvent(input);
+    await recordPaymentEvent(db, input);
     return { ok: true as const, duplicate: true as const };
   }
   if (!canTransition(row.provider, row.status, input.status)) {
@@ -638,48 +664,59 @@ export const applyPaymentEvent = async (input: {
   }
   // Paid after we expired it (Nyole): credit it, leave the plan alone.
   const latePayment = row.status === 'cancelled';
-
-  if (input.status === 'success' || input.status === 'refunded') {
-    await writePaymentLedger(
-      {
-        id: row.id,
-        amount: row.amount,
-        currency: row.currency,
-        supportId: row.supportId,
-        personalityId: row.support.personalityId,
-      },
-      input.status
-    );
-  }
-
-  await db
-    .update(payment)
-    .set({ status: input.status, updatedAt: new Date() })
-    .where(eq(payment.id, row.id));
   const planId = latePayment ? null : row.support.recurringSupportId;
-  if (planId && input.status === 'success') {
-    await db
-      .update(recurringSupport)
-      .set({
-        nextChargeAt: addOneMonth(new Date()),
-        failedAttempts: 0,
-        // Renewals are requested on the number that just paid.
-        ...(isMobileMoneyOperator(row.provider) && row.payerPhone
-          ? { payerOperator: row.provider, payerPhone: row.payerPhone }
-          : {}),
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(recurringSupport.id, planId),
-          eq(recurringSupport.status, 'active')
-        )
+
+  let planPausedId: string | null = null;
+  await db.transaction(async (tx) => {
+    if (input.status === 'success' || input.status === 'refunded') {
+      await writePaymentLedger(
+        tx,
+        {
+          id: row.id,
+          amount: row.amount,
+          currency: row.currency,
+          supportId: row.supportId,
+          personalityId: row.support.personalityId,
+        },
+        input.status,
+        commissionBpsAtPayment
       );
+    }
+
+    await tx
+      .update(payment)
+      .set({ status: input.status, updatedAt: new Date() })
+      .where(eq(payment.id, row.id));
+
+    if (planId && input.status === 'success') {
+      await tx
+        .update(recurringSupport)
+        .set({
+          nextChargeAt: addOneMonth(new Date()),
+          failedAttempts: 0,
+          // Renewals are requested on the number that just paid.
+          ...(isMobileMoneyOperator(row.provider) && row.payerPhone
+            ? { payerOperator: row.provider, payerPhone: row.payerPhone }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(recurringSupport.id, planId),
+            eq(recurringSupport.status, 'active')
+          )
+        );
+    }
+    if (planId && (input.status === 'failed' || input.status === 'cancelled')) {
+      const paused = await applyPlanFailureTx(tx, planId);
+      if (paused) planPausedId = planId;
+    }
+    await recordPaymentEvent(tx, input);
+  });
+
+  if (planPausedId) {
+    await notifyPlanPaused(planPausedId).catch(() => null);
   }
-  if (planId && (input.status === 'failed' || input.status === 'cancelled')) {
-    await handlePlanPaymentFailure(planId);
-  }
-  await recordPaymentEvent(input);
   if (row.support.goalId) {
     await redis.del(`support-goal:${row.support.goalId}`);
     if (input.status === 'success') {
@@ -1079,6 +1116,7 @@ async function ledgerEntries(personalityId: string) {
       createdAt: ledgerEntry.createdAt,
       paymentId: ledgerEntry.paymentId,
       provider: payment.provider,
+      commissionBps: ledgerEntry.commissionBps,
     })
     .from(ledgerEntry)
     .leftJoin(payment, eq(ledgerEntry.paymentId, payment.id))
@@ -1146,18 +1184,18 @@ export const getWithdrawalPage = async (slug: string, userId: string) => {
     );
   const reserved = pendingRows.reduce((sum, row) => sum + row.grossAmount, 0);
   const now = new Date();
-  const balance = withdrawableBalance(
-    (await ledgerEntries(personalityRow.id)).map((entry) => ({
+  const mappedEntries = (await ledgerEntries(personalityRow.id)).map(
+    (entry) => ({
       entryType: entry.entryType,
       amount: entry.amount,
       createdAt: entry.createdAt,
       paymentId: entry.paymentId,
       held: entry.provider === NYOLE_PROVIDER,
-    })),
-    reserved,
-    now,
-    NYOLE_HOLD_DAYS
+      commissionBps: entry.commissionBps,
+    })
   );
+  const balance = withdrawableBalance(mappedEntries, reserved, now, NYOLE_HOLD_DAYS);
+  const defaultBps = supportCommissionBps();
   const offerEndsAt = personalityRow.founderSince
     ? founderOfferEndsAt(personalityRow.founderSince)
     : null;
@@ -1192,11 +1230,7 @@ export const getWithdrawalPage = async (slug: string, userId: string) => {
     },
     ...balance,
     founderOfferEndsAt: offerEndsAt && now < offerEndsAt ? offerEndsAt : null,
-    commissionBps: commissionBpsFor(
-      personalityRow.founderSince,
-      now,
-      supportCommissionBps()
-    ),
+    commissionBps: blendedCommissionBps(mappedEntries, defaultBps),
     withdrawals: requests,
     lastPayout:
       last?.payoutOperator &&
@@ -1470,7 +1504,7 @@ export const applyPayoutEvent = async (input: {
     return { error: 'not-found' as const };
   }
   if (row.status === input.status) {
-    await recordPaymentEvent({
+    await recordPaymentEvent(db, {
       eventId: input.eventId,
       providerReference: row.id,
       status: input.status,
@@ -1482,33 +1516,34 @@ export const applyPayoutEvent = async (input: {
     return { error: 'invalid-transition' as const };
   }
 
-  if (input.status === 'success') {
-    await insertLedgerOnce({
-      personalityId: row.personalityId,
-      withdrawalId: row.id,
-      entryType: 'fee',
-      amount: row.commissionAmount,
-      currency: row.currency,
-      idempotencyKey: `withdrawal:${row.id}:fee`,
+  await db.transaction(async (tx) => {
+    if (input.status === 'success') {
+      await insertLedgerOnce(tx, {
+        personalityId: row.personalityId,
+        withdrawalId: row.id,
+        entryType: 'fee',
+        amount: row.commissionAmount,
+        currency: row.currency,
+        idempotencyKey: `withdrawal:${row.id}:fee`,
+      });
+      await insertLedgerOnce(tx, {
+        personalityId: row.personalityId,
+        withdrawalId: row.id,
+        entryType: 'withdrawal',
+        amount: row.netAmount,
+        currency: row.currency,
+        idempotencyKey: `withdrawal:${row.id}:net`,
+      });
+    }
+    await tx
+      .update(withdrawal)
+      .set({ status: input.status, updatedAt: new Date() })
+      .where(eq(withdrawal.id, row.id));
+    await recordPaymentEvent(tx, {
+      eventId: input.eventId,
+      providerReference: row.id,
+      status: input.status,
     });
-    await insertLedgerOnce({
-      personalityId: row.personalityId,
-      withdrawalId: row.id,
-      entryType: 'withdrawal',
-      amount: row.netAmount,
-      currency: row.currency,
-      idempotencyKey: `withdrawal:${row.id}:net`,
-    });
-  }
-
-  await db
-    .update(withdrawal)
-    .set({ status: input.status, updatedAt: new Date() })
-    .where(eq(withdrawal.id, row.id));
-  await recordPaymentEvent({
-    eventId: input.eventId,
-    providerReference: row.id,
-    status: input.status,
   });
   return { ok: true as const, duplicate: false as const };
 };
@@ -1549,7 +1584,7 @@ export const getSupporterHistory = async (userId: string) => {
         payments: { columns: { id: true, status: true } },
       },
       orderBy: (table, { desc }) => desc(table.createdAt),
-      limit: 30,
+      limit: 50,
     }),
     db.query.recurringSupport.findMany({
       where: (table, { and: also, eq: equals, inArray: inArrayOf }) =>
@@ -1563,6 +1598,7 @@ export const getSupporterHistory = async (userId: string) => {
         amount: true,
         nextChargeAt: true,
         isPublic: true,
+        personalityId: true,
       },
       with: {
         personality: { columns: { name: true, link: true, image: true } },
@@ -1571,37 +1607,127 @@ export const getSupporterHistory = async (userId: string) => {
     }),
   ]);
 
-  const recurrings = await Promise.all(
-    plans.map(async (plan) => ({
-      ...plan,
+  // A support row is created when checkout opens. Only a successful payment
+  // is a real soutien; a pending one can still be finished.
+  const paidSupports: Array<{
+    id: string;
+    amount: number;
+    displayName: string | null;
+    isPublic: boolean;
+    message: string | null;
+    createdAt: Date;
+    recurringSupportId: string | null;
+    personality: { name: string; slug: string; image: string | null };
+    paymentStatus: 'success';
+  }> = [];
+  const unfinished: Array<{
+    id: string;
+    amount: number;
+    createdAt: Date;
+    personality: { name: string; slug: string; image: string | null };
+    checkoutPath: string;
+  }> = [];
+
+  for (const item of supports) {
+    const personality = {
+      name: item.personality.name,
+      slug: item.personality.link,
+      image: item.personality.image,
+    };
+    if (item.payments.some((entry) => entry.status === 'success')) {
+      paidSupports.push({
+        id: item.id,
+        amount: item.amount,
+        displayName: item.displayName,
+        isPublic: item.isPublic,
+        message: item.message,
+        createdAt: item.createdAt,
+        recurringSupportId: item.recurringSupportId,
+        personality,
+        paymentStatus: 'success',
+      });
+      continue;
+    }
+    const pending = item.payments.find((entry) => entry.status === 'pending');
+    if (pending) {
+      unfinished.push({
+        id: item.id,
+        amount: item.amount,
+        createdAt: item.createdAt,
+        personality,
+        checkoutPath: `/support/checkout/${pending.id}`,
+      });
+    }
+  }
+
+  const recurrings: Array<{
+    id: string;
+    status: string;
+    amount: number;
+    nextChargeAt: Date | null;
+    isPublic: boolean;
+    personality: { name: string; slug: string; image: string | null };
+    checkoutPath: string | null;
+  }> = [];
+
+  for (const plan of plans) {
+    const checkoutPath = await pendingCheckoutPath(plan.id);
+    const paid = await planHasSuccessfulPayment(plan.id);
+    // Active plan with no paid month and nothing left to pay: abandoned
+    // first checkout. Cancel so it is not listed as a monthly soutien.
+    if (plan.status === 'active' && !paid && !checkoutPath) {
+      await db
+        .update(recurringSupport)
+        .set({
+          status: 'cancelled',
+          nextChargeAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(recurringSupport.id, plan.id));
+      continue;
+    }
+    if (!(paid || checkoutPath)) {
+      continue;
+    }
+    recurrings.push({
+      id: plan.id,
+      status: plan.status,
+      amount: plan.amount,
+      nextChargeAt: plan.nextChargeAt,
+      isPublic: plan.isPublic,
       personality: {
         name: plan.personality.name,
         slug: plan.personality.link,
         image: plan.personality.image,
       },
-      checkoutPath: await pendingCheckoutPath(plan.id),
-    }))
-  );
+      checkoutPath,
+    });
+  }
 
   return {
-    supports: supports.map((item) => ({
-      ...item,
-      personality: {
-        name: item.personality.name,
-        slug: item.personality.link,
-        image: item.personality.image,
-      },
-      paymentStatus: item.payments[0]?.status ?? null,
-    })),
+    supports: paidSupports.slice(0, 30),
+    unfinished: unfinished.slice(0, 10),
     recurrings,
   };
 };
+
+async function supportIsPaid(supportId: string) {
+  const rows = await db
+    .select({ id: payment.id })
+    .from(payment)
+    .where(and(eq(payment.supportId, supportId), eq(payment.status, 'success')))
+    .limit(1);
+  return rows.length > 0;
+}
 
 export const setSupportVisibility = async (input: {
   userId: string;
   supportId: string;
   isPublic: boolean;
 }) => {
+  if (!(await supportIsPaid(input.supportId))) {
+    return { error: 'not-found' as const };
+  }
   const updated = await db
     .update(support)
     .set({ isPublic: input.isPublic })
@@ -1632,6 +1758,9 @@ export const thankSupport = async (input: {
 }) => {
   const row = await supportWithPersonality(input.supportId);
   if (!row?.personality) {
+    return { error: 'not-found' as const };
+  }
+  if (!(await supportIsPaid(input.supportId))) {
     return { error: 'not-found' as const };
   }
   const allowed = await isProfileLinkEditor(input.userId, {
@@ -1688,6 +1817,9 @@ export const editSupportMessage = async (input: {
   supportId: string;
   message?: string;
 }) => {
+  if (!(await supportIsPaid(input.supportId))) {
+    return { error: 'not-found' as const };
+  }
   const text = input.message?.trim() ?? '';
   const updated = await db
     .update(support)

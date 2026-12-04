@@ -88,6 +88,7 @@ export const personalityClaim = pgTable(
       .default('PENDING')
       .notNull(),
     reviewNote: text('review_note'),
+    verificationCode: text('verification_code'),
     reviewedByUserId: text('reviewed_by_user_id').references(() => user.id, {
       onDelete: 'set null',
     }),

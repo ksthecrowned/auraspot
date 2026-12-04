@@ -13,8 +13,8 @@ export default async function AdminClaimsPage() {
     <>
       <h1 className="font-cal text-4xl">Revendications</h1>
       <p className="mt-3 text-muted-foreground text-sm">
-        Accepter donne la gestion de la fiche. Le sceau de vérification se
-        décide à part.
+        Accepter donne la gestion de la fiche et la marque comme vérifiée.
+        Vérifiez le code posté sur le compte officiel avant d'approuver.
       </p>
       {claims.length === 0 ? (
         <p className="mt-10 text-muted-foreground">Aucune demande.</p>

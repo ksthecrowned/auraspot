@@ -3,7 +3,7 @@ import { env } from '@/env.mjs';
 export const SUPPORT_CURRENCY = 'XAF';
 // SasPay refuses checkout below 200 XAF.
 export const MIN_SUPPORT_AMOUNT = 200;
-export const MAX_SUPPORT_AMOUNT = 50_000;
+export const MAX_SUPPORT_AMOUNT = 500_000;
 export const MAX_WITHDRAWAL_AMOUNT = 250_000;
 export const NYOLE_HOLD_DAYS = 14;
 export const FOUNDER_FREE_MONTHS = 6;
@@ -14,6 +14,7 @@ export type BalanceEntry = {
   createdAt: Date;
   paymentId: string | null;
   held: boolean;
+  commissionBps?: number | null;
 };
 
 export function withdrawableBalance(
@@ -95,6 +96,23 @@ export function commissionBpsFor(
 
 export function supportCommissionBps() {
   return env.SUPPORT_COMMISSION_BPS;
+}
+
+// Weighted average commission of available credit entries.
+// Falls back to defaultBps for entries without a stored rate (pre-migration).
+export function blendedCommissionBps(
+  entries: BalanceEntry[],
+  defaultBps: number
+): number {
+  let totalAmount = 0;
+  let weightedSum = 0;
+  for (const e of entries) {
+    if (e.entryType !== 'credit' || e.held || e.commissionBps == null) continue;
+    totalAmount += e.amount;
+    weightedSum += e.amount * e.commissionBps;
+  }
+  if (totalAmount === 0) return defaultBps;
+  return Math.round(weightedSum / totalAmount);
 }
 
 export function splitWithdrawal(grossAmount: number, commissionBps: number) {

@@ -1,3 +1,4 @@
+import { alertAdmin } from '@/lib/alert-admin';
 import { syncPayment } from '@/server/db/utils/support';
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
@@ -11,7 +12,12 @@ async function handle(request: Request) {
   } | null;
   const paymentId = body?.externalId;
   if (paymentId && UUID_RE.test(paymentId)) {
-    await syncPayment({ paymentId }).catch(() => null);
+    await syncPayment({ paymentId }).catch((err) => {
+      alertAdmin(
+        'Erreur webhook MoMo',
+        `paymentId: ${paymentId}\n${err instanceof Error ? err.message : String(err)}`
+      ).catch(() => null);
+    });
   }
   return Response.json({ ok: true });
 }

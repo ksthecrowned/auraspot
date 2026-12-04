@@ -20,14 +20,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const PAYMENT_STATUS = {
-  pending: 'En attente',
-  success: 'Réussi',
-  failed: 'Échoué',
-  cancelled: 'Annulé',
-  refunded: 'Remboursé',
-} as const;
-
 const LINK_CLASS = 'font-medium text-sm underline-offset-4 hover:underline';
 
 function formatDate(value: Date | null) {
@@ -150,6 +142,34 @@ export default async function SupporterHistoryPage() {
           )}
         </section>
 
+        {history.unfinished.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <SectionTitle>Paiements à finaliser</SectionTitle>
+            <ul className="flex flex-col gap-3">
+              {history.unfinished.map((item) => (
+                <SupportCard
+                  key={item.id}
+                  personality={item.personality}
+                  amount={formatFcfa(item.amount)}
+                  meta={[formatDate(item.createdAt), 'Paiement non abouti']
+                    .filter(Boolean)
+                    .join(' · ')}
+                >
+                  <Link href={item.checkoutPath} className={LINK_CLASS}>
+                    Finaliser le paiement
+                  </Link>
+                  <Link
+                    href={`/support/${item.personality.slug}?amount=${item.amount}`}
+                    className={LINK_CLASS}
+                  >
+                    Recommencer
+                  </Link>
+                </SupportCard>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="flex flex-col gap-3">
           <SectionTitle>Historique</SectionTitle>
           {history.supports.length === 0 ? (
@@ -166,12 +186,7 @@ export default async function SupporterHistoryPage() {
                   key={item.id}
                   personality={item.personality}
                   amount={formatFcfa(item.amount)}
-                  meta={[
-                    formatDate(item.createdAt),
-                    item.paymentStatus && PAYMENT_STATUS[item.paymentStatus],
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  meta={formatDate(item.createdAt)}
                 >
                   <SupportPrivacyToggle
                     supportId={item.id}

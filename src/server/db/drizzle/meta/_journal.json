@@ -64,6 +64,20 @@
       "when": 1775251212827,
       "tag": "0008_lying_nightmare",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796391644531,
+      "tag": "0009_silly_joseph",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796396381173,
+      "tag": "0010_right_solo",
+      "breakpoints": true
     }
   ]
 }
