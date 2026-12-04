@@ -95,12 +95,8 @@
           "name": "account_user_id_user_id_fk",
           "tableFrom": "account",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -172,12 +168,8 @@
           "name": "session_user_id_user_id_fk",
           "tableFrom": "session",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -187,9 +179,7 @@
         "session_token_unique": {
           "name": "session_token_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "token"
-          ]
+          "columns": ["token"]
         }
       },
       "policies": {},
@@ -260,9 +250,7 @@
         "user_email_unique": {
           "name": "user_email_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "email"
-          ]
+          "columns": ["email"]
         }
       },
       "policies": {},
@@ -496,12 +484,8 @@
           "name": "link_category_id_category_id_fk",
           "tableFrom": "link",
           "tableTo": "category",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["category_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -511,16 +495,12 @@
         "link_link_unique": {
           "name": "link_link_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "link"
-          ]
+          "columns": ["link"]
         },
         "link_custom_domain_unique": {
           "name": "link_custom_domain_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "custom_domain"
-          ]
+          "columns": ["custom_domain"]
         }
       },
       "policies": {},
@@ -697,12 +677,8 @@
           "name": "email_subscriber_link_id_link_id_fk",
           "tableFrom": "email_subscriber",
           "tableTo": "link",
-          "columnsFrom": [
-            "link_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["link_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -772,9 +748,7 @@
         "category_slug_unique": {
           "name": "category_slug_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+          "columns": ["slug"]
         }
       },
       "policies": {},
@@ -921,12 +895,8 @@
           "name": "personality_claim_personality_id_link_id_fk",
           "tableFrom": "personality_claim",
           "tableTo": "link",
-          "columnsFrom": [
-            "personality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["personality_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -934,12 +904,8 @@
           "name": "personality_claim_user_id_user_id_fk",
           "tableFrom": "personality_claim",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -947,12 +913,8 @@
           "name": "personality_claim_reviewed_by_user_id_user_id_fk",
           "tableFrom": "personality_claim",
           "tableTo": "user",
-          "columnsFrom": [
-            "reviewed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["reviewed_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1044,12 +1006,8 @@
           "name": "personality_manager_personality_id_link_id_fk",
           "tableFrom": "personality_manager",
           "tableTo": "link",
-          "columnsFrom": [
-            "personality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["personality_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1057,12 +1015,8 @@
           "name": "personality_manager_user_id_user_id_fk",
           "tableFrom": "personality_manager",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1173,12 +1127,8 @@
           "name": "personality_report_personality_id_link_id_fk",
           "tableFrom": "personality_report",
           "tableTo": "link",
-          "columnsFrom": [
-            "personality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["personality_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1186,12 +1136,8 @@
           "name": "personality_report_reporter_user_id_user_id_fk",
           "tableFrom": "personality_report",
           "tableTo": "user",
-          "columnsFrom": [
-            "reporter_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["reporter_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1199,12 +1145,8 @@
           "name": "personality_report_support_id_support_id_fk",
           "tableFrom": "personality_report",
           "tableTo": "support",
-          "columnsFrom": [
-            "support_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["support_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1287,12 +1229,8 @@
           "name": "social_link_personality_id_link_id_fk",
           "tableFrom": "social_link",
           "tableTo": "link",
-          "columnsFrom": [
-            "personality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["personality_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1414,12 +1352,8 @@
           "name": "ledger_entry_personality_id_link_id_fk",
           "tableFrom": "ledger_entry",
           "tableTo": "link",
-          "columnsFrom": [
-            "personality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["personality_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1427,12 +1361,8 @@
           "name": "ledger_entry_support_id_support_id_fk",
           "tableFrom": "ledger_entry",
           "tableTo": "support",
-          "columnsFrom": [
-            "support_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["support_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1440,12 +1370,8 @@
           "name": "ledger_entry_payment_id_payment_id_fk",
           "tableFrom": "ledger_entry",
           "tableTo": "payment",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["payment_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1455,9 +1381,7 @@
         "ledger_entry_idempotency_key_unique": {
           "name": "ledger_entry_idempotency_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "idempotency_key"
-          ]
+          "columns": ["idempotency_key"]
         }
       },
       "policies": {},
@@ -1556,12 +1480,8 @@
           "name": "payment_support_id_support_id_fk",
           "tableFrom": "payment",
           "tableTo": "support",
-          "columnsFrom": [
-            "support_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["support_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1571,9 +1491,7 @@
         "payment_provider_reference_unique": {
           "name": "payment_provider_reference_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "provider_reference"
-          ]
+          "columns": ["provider_reference"]
         }
       },
       "policies": {},
@@ -1624,9 +1542,7 @@
         "payment_event_event_id_unique": {
           "name": "payment_event_event_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "event_id"
-          ]
+          "columns": ["event_id"]
         }
       },
       "policies": {},
@@ -1773,12 +1689,8 @@
           "name": "recurring_support_personality_id_link_id_fk",
           "tableFrom": "recurring_support",
           "tableTo": "link",
-          "columnsFrom": [
-            "personality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["personality_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1786,12 +1698,8 @@
           "name": "recurring_support_user_id_user_id_fk",
           "tableFrom": "recurring_support",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1975,12 +1883,8 @@
           "name": "support_personality_id_link_id_fk",
           "tableFrom": "support",
           "tableTo": "link",
-          "columnsFrom": [
-            "personality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["personality_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1988,12 +1892,8 @@
           "name": "support_user_id_user_id_fk",
           "tableFrom": "support",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2001,12 +1901,8 @@
           "name": "support_recurring_support_id_recurring_support_id_fk",
           "tableFrom": "support",
           "tableTo": "recurring_support",
-          "columnsFrom": [
-            "recurring_support_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["recurring_support_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2014,12 +1910,8 @@
           "name": "support_goal_id_support_goal_id_fk",
           "tableFrom": "support",
           "tableTo": "support_goal",
-          "columnsFrom": [
-            "goal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["goal_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -2121,12 +2013,8 @@
           "name": "support_goal_personality_id_link_id_fk",
           "tableFrom": "support_goal",
           "tableTo": "link",
-          "columnsFrom": [
-            "personality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["personality_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2286,12 +2174,8 @@
           "name": "withdrawal_personality_id_link_id_fk",
           "tableFrom": "withdrawal",
           "tableTo": "link",
-          "columnsFrom": [
-            "personality_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["personality_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2299,12 +2183,8 @@
           "name": "withdrawal_requested_by_user_id_user_id_fk",
           "tableFrom": "withdrawal",
           "tableTo": "user",
-          "columnsFrom": [
-            "requested_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["requested_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2312,12 +2192,8 @@
           "name": "withdrawal_reviewed_by_user_id_user_id_fk",
           "tableFrom": "withdrawal",
           "tableTo": "user",
-          "columnsFrom": [
-            "reviewed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["reviewed_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }

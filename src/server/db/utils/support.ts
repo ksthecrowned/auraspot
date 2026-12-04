@@ -94,7 +94,10 @@ function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
-async function insertLedgerOnce(tx: Tx, values: typeof ledgerEntry.$inferInsert) {
+async function insertLedgerOnce(
+  tx: Tx,
+  values: typeof ledgerEntry.$inferInsert
+) {
   await tx.insert(ledgerEntry).values(values).onConflictDoNothing();
 }
 
@@ -1194,7 +1197,12 @@ export const getWithdrawalPage = async (slug: string, userId: string) => {
       commissionBps: entry.commissionBps,
     })
   );
-  const balance = withdrawableBalance(mappedEntries, reserved, now, NYOLE_HOLD_DAYS);
+  const balance = withdrawableBalance(
+    mappedEntries,
+    reserved,
+    now,
+    NYOLE_HOLD_DAYS
+  );
   const defaultBps = supportCommissionBps();
   const offerEndsAt = personalityRow.founderSince
     ? founderOfferEndsAt(personalityRow.founderSince)

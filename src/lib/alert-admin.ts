@@ -10,7 +10,10 @@ function adminEmails(): string[] {
     .filter(Boolean);
 }
 
-export async function alertAdmin(subject: string, details: string): Promise<void> {
+export async function alertAdmin(
+  subject: string,
+  details: string
+): Promise<void> {
   const to = adminEmails();
   if (to.length === 0) return;
   await sendEmail({

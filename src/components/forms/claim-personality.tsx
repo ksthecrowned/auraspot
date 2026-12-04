@@ -21,13 +21,13 @@ type ClaimContext = NonNullable<RouterOutputs['personality']['claimContext']>;
 type Claim = NonNullable<ClaimContext['claim']>;
 
 const STATUS_COPY = {
-  PENDING: "Votre demande est en cours d’examen.",
+  PENDING: 'Votre demande est en cours d’examen.',
   APPROVED:
-    "Votre demande a été acceptée. La fiche est maintenant vérifiée et sous votre gestion.",
+    'Votre demande a été acceptée. La fiche est maintenant vérifiée et sous votre gestion.',
   REJECTED:
-    "Votre dernière demande a été refusée. Vous pouvez en envoyer une nouvelle.",
+    'Votre dernière demande a été refusée. Vous pouvez en envoyer une nouvelle.',
   MORE_INFORMATION_REQUIRED:
-    "La plateforme demande un complément avant de poursuivre l’examen.",
+    'La plateforme demande un complément avant de poursuivre l’examen.',
 } as const;
 
 const RELATIONSHIP_OPTIONS = [
@@ -76,7 +76,7 @@ function ClaimNotice({ claim }: { claim: Claim }) {
       <p>{STATUS_COPY[claim.status]}</p>
       {claim.status === 'PENDING' && claim.verificationCode && (
         <div className="mt-3">
-          <p className="text-sm font-medium">Code de vérification</p>
+          <p className="font-medium text-sm">Code de vérification</p>
           <p className="mt-1 font-mono text-lg tracking-widest">
             {claim.verificationCode}
           </p>

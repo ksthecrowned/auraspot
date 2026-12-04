@@ -95,8 +95,8 @@ export default function PaymentReminderEmail({
               textAlign: 'center',
             }}
           >
-            Ce lien expirera dans les prochains jours. Si vous ne souhaitez
-            plus faire ce don, vous pouvez ignorer cet email.
+            Ce lien expirera dans les prochains jours. Si vous ne souhaitez plus
+            faire ce don, vous pouvez ignorer cet email.
           </p>
         </div>
       </div>

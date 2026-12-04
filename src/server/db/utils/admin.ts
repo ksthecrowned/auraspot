@@ -1,5 +1,5 @@
-import { alertAdmin } from '@/lib/alert-admin';
 import { bioFromPlainText, plainTextFromBio } from '@/lib/admin-fiche';
+import { alertAdmin } from '@/lib/alert-admin';
 import { slugifyPersonalityName } from '@/lib/personality';
 import {
   type SocialLinkInput,

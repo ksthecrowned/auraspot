@@ -2,7 +2,14 @@ import { SUPPORT_CURRENCY } from '@/lib/money';
 import { canReceiveSupport } from '@/lib/support-eligibility';
 import { and, eq, gte, inArray, isNotNull, lte } from 'drizzle-orm';
 import { db } from '../db';
-import { link, payment, paymentEvent, recurringSupport, support, user } from '../schema';
+import {
+  link,
+  payment,
+  paymentEvent,
+  recurringSupport,
+  support,
+  user,
+} from '../schema';
 import { notifyRenewalRequested } from './recurring-emails';
 import {
   RENEWAL_RETRY_DAYS,

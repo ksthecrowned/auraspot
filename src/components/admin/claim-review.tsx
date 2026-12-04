@@ -102,7 +102,7 @@ function ClaimCard({ claim }: { claim: Claim }) {
         {RELATIONSHIP_LABEL[claim.relationship]}
       </p>
       {claim.verificationCode && (
-        <p className="mt-3 font-mono text-sm text-muted-foreground">
+        <p className="mt-3 font-mono text-muted-foreground text-sm">
           Code : {claim.verificationCode}
         </p>
       )}
