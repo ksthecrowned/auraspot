@@ -217,6 +217,19 @@ describe('response envelope', () => {
       )
     ).toContain('adresse IP');
   });
+
+  test('surfaces field validation errors from SasPay', () => {
+    expect(
+      saspayErrorMessage(
+        {
+          success: false,
+          error: { amount: ['Le montant minimum est de 200 XAF.'] },
+          code: 400,
+        },
+        400
+      )
+    ).toBe('Le montant minimum est de 200 XAF.');
+  });
 });
 
 describe('SasPay requests', () => {

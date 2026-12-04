@@ -92,6 +92,23 @@ const KNOWN_ERRORS: Record<string, string> = {
   api_key_scope_forbidden: 'La clé SasPay n’autorise pas cette opération.',
 };
 
+function firstFieldError(error: Record<string, unknown>) {
+  for (const value of Object.values(error)) {
+    if (typeof value === 'string' && value.length > 0) {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      const first = value.find(
+        (item): item is string => typeof item === 'string' && item.length > 0
+      );
+      if (first) {
+        return first;
+      }
+    }
+  }
+  return null;
+}
+
 export function saspayErrorMessage(raw: unknown, status: number) {
   if (!raw || typeof raw !== 'object') {
     return `SasPay a refusé l’opération (${status}).`;
@@ -107,6 +124,13 @@ export function saspayErrorMessage(raw: unknown, status: number) {
     }
     if (typeof error.message === 'string' && error.message.length > 0) {
       return error.message.slice(0, 200);
+    }
+    if (typeof error.detail === 'string' && error.detail.length > 0) {
+      return error.detail.slice(0, 200);
+    }
+    const field = firstFieldError(error);
+    if (field) {
+      return field.slice(0, 200);
     }
   }
   if (typeof body.code === 'string') {

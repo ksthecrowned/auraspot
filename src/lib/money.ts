@@ -1,7 +1,8 @@
 import { env } from '@/env.mjs';
 
 export const SUPPORT_CURRENCY = 'XAF';
-export const MIN_SUPPORT_AMOUNT = 100;
+// SasPay refuses checkout below 200 XAF.
+export const MIN_SUPPORT_AMOUNT = 200;
 export const MAX_SUPPORT_AMOUNT = 50_000;
 export const MAX_WITHDRAWAL_AMOUNT = 250_000;
 export const NYOLE_HOLD_DAYS = 14;
