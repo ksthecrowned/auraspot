@@ -47,6 +47,12 @@ export const env = createEnv({
     // Nyole hosted checkout (card + mobile money). Secret key af_(test|live)_sec_…
     NYOLE_SECRET_KEY: z.string().min(1).optional(),
     NYOLE_BASE_URL: z.string().url().optional(),
+    // SasPay live checkout and payouts. Secret key sk_live_… (sk_test_… only
+    // with SASPAY_BASE_URL pointed at the sandbox). Webhook signing secret
+    // from the SasPay dashboard, shown once.
+    SASPAY_SECRET_KEY: z.string().min(1).optional(),
+    SASPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
+    SASPAY_BASE_URL: z.string().url().optional(),
   },
   client: {
     NEXT_PUBLIC_URL: z.string(),
@@ -90,6 +96,9 @@ export const env = createEnv({
     PAYMENTS_WEBHOOK_SECRET: process.env.PAYMENTS_WEBHOOK_SECRET || undefined,
     NYOLE_SECRET_KEY: process.env.NYOLE_SECRET_KEY || undefined,
     NYOLE_BASE_URL: process.env.NYOLE_BASE_URL || undefined,
+    SASPAY_SECRET_KEY: process.env.SASPAY_SECRET_KEY || undefined,
+    SASPAY_WEBHOOK_SECRET: process.env.SASPAY_WEBHOOK_SECRET || undefined,
+    SASPAY_BASE_URL: process.env.SASPAY_BASE_URL || undefined,
   },
   skipValidation: !!process.env.SKIP_ENV_VALIDATION,
 });

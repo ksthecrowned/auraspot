@@ -3,8 +3,8 @@ export type CheckoutProvider = {
   start(): { providerReference: string };
 };
 
-// Every checkout starts here: "sandbox" means no operator chosen yet. The
-// payer then picks MTN MoMo or Airtel Money (see mobile-money.ts).
+// Every checkout starts here: "sandbox" means SasPay has not opened a
+// session yet. startSaspayPayment then creates the hosted checkout.
 const sandboxProvider: CheckoutProvider = {
   id: 'sandbox',
   start() {

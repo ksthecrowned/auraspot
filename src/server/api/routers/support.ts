@@ -21,6 +21,7 @@ import {
   setSupportVisibility,
   startMobileMoneyPayment,
   startNyolePayment,
+  startSaspayPayment,
   syncPayment,
   thankSupport,
 } from '@/server/db/utils/support';
@@ -43,12 +44,13 @@ const rateLimitedSupport = createRateLimitedProcedure(supportCreateLimit);
 const PAY_ERRORS = {
   'not-payable': 'Ce paiement a déjà été lancé.',
   'not-eligible': 'Cette fiche ne peut pas encore recevoir de dons.',
-  'not-configured': 'Cet opérateur n’est pas disponible pour ce pays.',
+  'not-configured': 'Le paiement est momentanément indisponible.',
   'invalid-phone': 'Ce numéro de téléphone n’est pas valide.',
   'operator-refused':
     'L’opérateur a refusé la demande. Vérifiez le numéro et réessayez avec un nouveau don.',
   'provider-refused':
-    'Nyole n’a pas pu ouvrir le paiement. Réessayez dans un instant.',
+    'Le paiement n’a pas pu s’ouvrir. Réessayez dans un instant.',
+  starting: 'Le paiement est en cours d’ouverture. Réessayez.',
 } as const;
 
 const rateLimitedPolling = createRateLimitedProcedure(generalLimit);
@@ -144,6 +146,20 @@ export const supportRouter = createTRPCRouter({
         throw new TRPCError({
           code: 'BAD_REQUEST',
           message: PAY_ERRORS[result.error ?? 'provider-refused'],
+        });
+      }
+      return { url: result.url };
+    }),
+
+  payWithSaspay: rateLimitedSupport
+    .input(CheckoutPaymentSchema)
+    .mutation(async ({ input }) => {
+      const result = await startSaspayPayment(input);
+      if ('error' in result) {
+        throw new TRPCError({
+          code: result.error === 'starting' ? 'CONFLICT' : 'BAD_REQUEST',
+          message:
+            ('message' in result && result.message) || PAY_ERRORS[result.error],
         });
       }
       return { url: result.url };
@@ -301,6 +317,25 @@ export const supportRouter = createTRPCRouter({
           throw new TRPCError({
             code: 'BAD_REQUEST',
             message: 'Ce montant dépasse le solde disponible.',
+          });
+        }
+        if (result.error === 'already-pending') {
+          throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'Un retrait est déjà en cours pour cette fiche.',
+          });
+        }
+        if (
+          result.error === 'payout-failed' ||
+          result.error === 'payout-unknown' ||
+          result.error === 'not-configured'
+        ) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message:
+              'message' in result && result.message
+                ? result.message
+                : 'Le versement n’a pas pu être envoyé.',
           });
         }
         throw new TRPCError({

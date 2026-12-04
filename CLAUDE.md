@@ -14,7 +14,7 @@ Annuaire de personnalités, dérivé d'OpenBio (AGPL-3.0). Fiches publiques à `
 - **Database** : PostgreSQL via Drizzle. `src/server/db/db.ts` utilise le client HTTP Neon si l'URL contient `.neon.tech`, sinon le protocole `pg` (AlwaysData, Postgres local, etc.)
 - **Cache** : Upstash Redis. Sans `UPSTASH_REDIS_REST_URL` et `UPSTASH_REDIS_REST_TOKEN`, le cache (`src/lib/redis.ts`) et la limitation de débit (`src/lib/ratelimit.ts`) restent en mémoire
 - **Auth** : Better Auth (e-mail / mot de passe + Google OAuth, d'après `src/lib/auth.ts`)
-- **Payments** : MTN MoMo et Airtel Money en direct, Nyole (carte et Mobile Money)
+- **Payments** : SasPay live (checkout hébergé pour les dons, payouts automatiques pour les retraits)
 - **Email** : Resend (transactionnel + digest)
 - **File Storage** : Cloudflare R2 (API S3 via `@aws-sdk/client-s3`, helpers dans `src/lib/storage.ts`)
 - **Analytics** : vues, clics, appareil et géo (`ua-parser-js`)
@@ -145,13 +145,13 @@ src/
 
 ### Dons et paiements
 
-- Un paiement commence en `sandbox` : aucun opérateur n'est encore choisi (`getCheckoutProvider` dans `src/server/payments/provider.ts`)
-- Le donateur choisit ensuite MTN MoMo, Airtel Money ou Nyole
-- Le statut est toujours relu chez le prestataire (`syncPayment` dans `src/server/db/utils/support.ts`). Les webhooks sont idempotents. Le retour sur `success_url` ne crédite rien
+- Un paiement commence en `sandbox` : la session SasPay n’est pas encore ouverte (`getCheckoutProvider` dans `src/server/payments/provider.ts`)
+- Le donateur est envoyé sur le checkout hébergé SasPay (`startSaspayPayment`, `src/server/payments/saspay.ts`). L’API live est `https://api.saspay.me/api/v1`
+- Le statut est toujours relu chez SasPay (`syncPayment`). Le webhook `/api/webhook/saspay` ne fait que déclencher cette relecture. Le retour sur `return_url` ne crédite rien
 - Le solde se reconstitue depuis le journal `ledger_entry`
-- La commission est prélevée au retrait (`SUPPORT_COMMISSION_BPS`, `splitWithdrawal` dans `src/lib/money.ts`)
-- Les retraits sont validés à la main dans `/admin/withdrawals`
-- Un don mensuel est une demande de paiement envoyée chaque mois (`src/server/db/utils/recurring.ts`). Le mobile money ne permet pas un débit sans le code PIN
+- La commission est prélevée au retrait (`SUPPORT_COMMISSION_BPS`, `splitWithdrawal` dans `src/lib/money.ts`). SasPay envoie le net (`fee_charge_mode: ADD_ON`)
+- Les retraits partent tout de suite via `POST /payouts/initialize/` (`requestWithdrawal`). Plus de validation dans `/admin/withdrawals`. Le journal n’est écrit qu’au statut `SUCCESS`
+- Un don mensuel ouvre un nouveau checkout SasPay et envoie le lien (`src/server/db/utils/recurring.ts`). Le mobile money ne permet pas un débit sans le code PIN
 - Transitions autorisées : `canTransition` dans `src/server/payments/transitions.ts`
 
 ## Environment Variables
@@ -169,6 +169,7 @@ Produit et paiements :
 - `SUPPORT_COMMISSION_BPS` — commission au retrait, en points de base (défaut 1000 = 10 %)
 - `PAYMENTS_WEBHOOK_SECRET` — secret des webhooks paiements et retraits
 - `CRON_SECRET` — jeton Bearer de `/api/cron/digest` et `/api/cron/recurring` (au moins 16 caractères). Le générer avec `openssl rand -base64 32`. Vercel ne l'envoie dans `Authorization: Bearer <CRON_SECRET>` que si la variable est définie sur le projet. Sans elle, les deux routes répondent 401 et le travail planifié ne s'exécute pas. La poser sur Production, puis redéployer. En local : `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/recurring`
+- `SASPAY_SECRET_KEY`, `SASPAY_WEBHOOK_SECRET`, `SASPAY_BASE_URL` — live par défaut (`https://api.saspay.me/api/v1`). Les payouts exigent l’IP du serveur sur la whitelist SasPay
 - `NYOLE_SECRET_KEY`, `NYOLE_BASE_URL`
 - `MOMO_BASE_URL`, `MOMO_TARGET_ENVIRONMENT`, `MOMO_COLLECTION_SUBSCRIPTION_KEY`, `MOMO_API_USER`, `MOMO_API_KEY`, `MOMO_CURRENCY`, `MOMO_COUNTRY`
 - `AIRTEL_BASE_URL`, `AIRTEL_CLIENT_ID`, `AIRTEL_CLIENT_SECRET`, `AIRTEL_COUNTRY`, `AIRTEL_CURRENCY`

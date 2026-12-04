@@ -34,6 +34,19 @@ import {
   nyoleEnabled,
 } from '@/server/payments/nyole';
 import { getCheckoutProvider } from '@/server/payments/provider';
+import {
+  SASPAY_PENDING_PREFIX,
+  SASPAY_PROVIDER,
+  SaspayError,
+  createSaspayCheckout,
+  getSaspayCheckoutStatus,
+  getSaspayCheckoutUrl,
+  getSaspayPayoutStatus,
+  initializeSaspayPayout,
+  saspayEnabled,
+  saspayPayoutMethod,
+  splitCustomerName,
+} from '@/server/payments/saspay';
 import { canTransition } from '@/server/payments/transitions';
 import {
   and,
@@ -60,7 +73,7 @@ import { notifyGoalReached, notifySupportThanked } from './support-emails';
 import { activeGoalId } from './support-goal';
 
 const TRAILING_SLASH_RE = /\/$/;
-import { fromStoredPhone, toMsisdn } from '@/lib/phone-countries';
+import { fromStoredPhone, phoneCountry, toMsisdn } from '@/lib/phone-countries';
 import { canReceiveSupport } from '@/lib/support-eligibility';
 import { notifyPlanPaused } from './recurring-emails';
 import { notifyWithdrawalReviewed } from './withdrawal-emails';
@@ -467,12 +480,32 @@ export const getCheckout = async (paymentId: string) => {
     personalityStatus: row.support.personality.status,
     isPublic: row.support.isPublic,
     displayName: row.support.displayName,
-    // No provider chosen yet: the payer can pick MTN MoMo, Airtel or Nyole.
+    // Still "sandbox": the SasPay session has not been created yet.
     canPay: row.provider === 'sandbox' && row.status === 'pending',
     // Nyole chosen: resume the open session, or retry if none was created.
     nyoleAction: nyoleCheckoutAction(row),
+    saspayAction: await saspayCheckoutAction(row),
   };
 };
+
+async function saspayCheckoutAction(row: {
+  provider: string;
+  status: string;
+  providerReference: string;
+}) {
+  if (row.provider !== SASPAY_PROVIDER || row.status !== 'pending') {
+    return null;
+  }
+  if (row.providerReference.startsWith(SASPAY_PENDING_PREFIX)) {
+    return { kind: 'retry' as const };
+  }
+  try {
+    const url = await getSaspayCheckoutUrl(row.providerReference);
+    return url ? { kind: 'resume' as const, url } : { kind: 'wait' as const };
+  } catch {
+    return { kind: 'wait' as const };
+  }
+}
 
 async function recordPaymentEvent(input: {
   eventId: string;
@@ -736,6 +769,20 @@ function checkoutReturnUrl(paymentId: string) {
   return `${base}/support/checkout/${paymentId}`;
 }
 
+// SasPay rejects a non-HTTPS return URL. Without one, the payer stays on
+// SasPay's success page and the webhook (or a later visit) credits the gift.
+function saspayReturnUrl(paymentId: string) {
+  const url = checkoutReturnUrl(paymentId);
+  return url.startsWith('https://') ? url : undefined;
+}
+
+const SASPAY_OPEN_WAIT_MS = 250;
+const SASPAY_OPEN_ATTEMPTS = 8;
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 // The payer chose Nyole on the checkout page: reserve the payment, create a
 // hosted session and send them there. Idempotency-Key = payment id, so a
 // double click or a retry after a crash gets the same session back.
@@ -825,6 +872,147 @@ export const startNyolePayment = async (input: { paymentId: string }) => {
   }
 };
 
+// The payer is sent to SasPay's page, where they pick the network. A session
+// does not support Idempotency-Key, so a double click waits for the request
+// that already claimed this payment instead of opening a second one.
+type SaspayStartResult =
+  | { ok: true; url: string }
+  | {
+      error: 'not-configured' | 'not-eligible' | 'starting' | 'not-payable';
+    }
+  | { error: 'provider-refused'; message?: string };
+
+export const startSaspayPayment = async (
+  input: { paymentId: string },
+  depth = 0
+): Promise<SaspayStartResult> => {
+  if (!saspayEnabled()) {
+    return { error: 'not-configured' as const };
+  }
+  if (!(await paymentFicheEligible(input.paymentId))) {
+    return { error: 'not-eligible' as const };
+  }
+  const placeholder = `${SASPAY_PENDING_PREFIX}${input.paymentId}`;
+  const [claimed] = await db
+    .update(payment)
+    .set({
+      provider: SASPAY_PROVIDER,
+      providerReference: placeholder,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(payment.id, input.paymentId),
+        eq(payment.provider, 'sandbox'),
+        eq(payment.status, 'pending')
+      )
+    )
+    .returning({ id: payment.id });
+
+  if (!claimed) {
+    for (let attempt = 0; attempt < SASPAY_OPEN_ATTEMPTS; attempt++) {
+      const current = await db.query.payment.findFirst({
+        where: (table, { eq: equals }) => equals(table.id, input.paymentId),
+        columns: { provider: true, providerReference: true, status: true },
+      });
+      if (
+        current?.provider === SASPAY_PROVIDER &&
+        current.status === 'pending' &&
+        !current.providerReference.startsWith(SASPAY_PENDING_PREFIX)
+      ) {
+        try {
+          const url = await getSaspayCheckoutUrl(current.providerReference);
+          if (url) {
+            return { ok: true as const, url };
+          }
+        } catch {
+          return { error: 'starting' as const };
+        }
+      }
+      if (current?.provider === 'sandbox' && current.status === 'pending') {
+        if (depth >= 2) {
+          return { error: 'starting' as const };
+        }
+        return startSaspayPayment(input, depth + 1);
+      }
+      await sleep(SASPAY_OPEN_WAIT_MS);
+    }
+    return { error: 'starting' as const };
+  }
+
+  const row = await db.query.payment.findFirst({
+    where: (table, { eq: equals }) => equals(table.id, input.paymentId),
+    columns: { amount: true, currency: true },
+    with: {
+      support: {
+        columns: { displayName: true },
+        with: {
+          personality: { columns: { name: true } },
+          user: { columns: { name: true, email: true } },
+        },
+      },
+    },
+  });
+  if (!row) {
+    return { error: 'not-payable' as const };
+  }
+
+  const personalityName = row.support?.personality?.name ?? 'AuraSpot';
+  const customerName =
+    row.support?.displayName?.trim() ||
+    row.support?.user?.name?.trim() ||
+    'Donateur';
+  const customerEmail =
+    row.support?.user?.email ?? `don.${input.paymentId}@auraspot.me`;
+
+  try {
+    const session = await createSaspayCheckout({
+      amount: row.amount,
+      currency: row.currency,
+      country: 'CG',
+      customerEmail,
+      customerName,
+      description: `Don à ${personalityName}`,
+      returnUrl: saspayReturnUrl(input.paymentId),
+      metadata: { payment_id: input.paymentId },
+    });
+    const [saved] = await db
+      .update(payment)
+      .set({ providerReference: session.id, updatedAt: new Date() })
+      .where(
+        and(
+          eq(payment.id, input.paymentId),
+          eq(payment.providerReference, placeholder),
+          eq(payment.status, 'pending')
+        )
+      )
+      .returning({ id: payment.id });
+    if (!saved) {
+      return { error: 'not-payable' as const };
+    }
+    return { ok: true as const, url: session.checkoutUrl };
+  } catch (error) {
+    await db
+      .update(payment)
+      .set({
+        provider: 'sandbox',
+        providerReference: `sandbox_${crypto.randomUUID()}`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(payment.id, input.paymentId),
+          eq(payment.providerReference, placeholder),
+          eq(payment.status, 'pending')
+        )
+      );
+    return {
+      error: 'provider-refused' as const,
+      message: error instanceof SaspayError ? error.message : undefined,
+    };
+  }
+};
+
 // Reads the status from the provider and applies it. Used by the checkout
 // page (polling), provider webhooks (whose payload is never trusted) and the
 // stale-payment cleanup.
@@ -842,9 +1030,11 @@ export const syncPayment = async (
     return null;
   }
   const nyole = row.provider === NYOLE_PROVIDER;
-  // An expired Nyole payment can still be paid late (see canTransition).
+  const saspay = row.provider === SASPAY_PROVIDER;
+  // An expired hosted checkout can still be paid late (see canTransition).
   const open =
-    row.status === 'pending' || (nyole && row.status === 'cancelled');
+    row.status === 'pending' ||
+    ((nyole || saspay) && row.status === 'cancelled');
   if (!open) {
     return row.status;
   }
@@ -856,6 +1046,11 @@ export const syncPayment = async (
       return row.status;
     }
     status = await getNyoleSessionStatus(row.providerReference);
+  } else if (saspay) {
+    if (row.providerReference.startsWith(SASPAY_PENDING_PREFIX)) {
+      return row.status;
+    }
+    status = await getSaspayCheckoutStatus(row.providerReference);
   } else if (isMobileMoneyOperator(row.provider)) {
     status = await getProviderStatus(row.provider, row.providerReference);
   } else {
@@ -920,6 +1115,24 @@ export const getWithdrawalPage = async (slug: string, userId: string) => {
   });
   if (!manager && personalityRow.userId !== userId) {
     return { forbidden: true as const };
+  }
+
+  const openPayouts = await db
+    .select({
+      id: withdrawal.id,
+      payoutReference: withdrawal.payoutReference,
+    })
+    .from(withdrawal)
+    .where(
+      and(
+        eq(withdrawal.personalityId, personalityRow.id),
+        eq(withdrawal.status, 'pending')
+      )
+    );
+  for (const item of openPayouts) {
+    if (item.payoutReference) {
+      await syncWithdrawal(item.id).catch(() => null);
+    }
   }
 
   const pendingRows = await db
@@ -994,6 +1207,165 @@ export const getWithdrawalPage = async (slug: string, userId: string) => {
   };
 };
 
+async function withdrawalResult(withdrawalId: string) {
+  const row = await db.query.withdrawal.findFirst({
+    where: (table, { eq: equals }) => equals(table.id, withdrawalId),
+    columns: {
+      id: true,
+      status: true,
+      netAmount: true,
+      commissionAmount: true,
+    },
+  });
+  return row ? { withdrawal: row } : { error: 'not-found' as const };
+}
+
+async function failWithdrawal(withdrawalId: string, note: string) {
+  await applyPayoutEvent({
+    eventId: `saspay:${withdrawalId}:failed`,
+    withdrawalId,
+    status: 'failed',
+  });
+  await db
+    .update(withdrawal)
+    .set({ reviewNote: note.slice(0, 500), updatedAt: new Date() })
+    .where(eq(withdrawal.id, withdrawalId));
+}
+
+// Re-reads a payout at SasPay. The ledger is written only on SUCCESS, so a
+// refusal leaves the amount available. PENDING keeps the withdrawal reserved.
+export async function syncWithdrawal(withdrawalId: string) {
+  const row = await db.query.withdrawal.findFirst({
+    where: (table, { eq: equals }) => equals(table.id, withdrawalId),
+    columns: { id: true, status: true, payoutReference: true },
+  });
+  if (!row) {
+    return null;
+  }
+  if (row.status !== 'pending' || !row.payoutReference) {
+    return row.status;
+  }
+  const status = await getSaspayPayoutStatus(row.payoutReference);
+  if (status === 'pending' || status === 'refunded') {
+    return row.status;
+  }
+  const result = await applyPayoutEvent({
+    eventId: `saspay:${row.payoutReference}:${status}`,
+    withdrawalId: row.id,
+    status,
+  });
+  if ('ok' in result && !result.duplicate && status === 'success') {
+    await notifyWithdrawalReviewed(row.id).catch(() => null);
+  }
+  if ('ok' in result && !result.duplicate && status === 'failed') {
+    await db
+      .update(withdrawal)
+      .set({
+        reviewNote:
+          'Le versement Mobile Money a échoué. Le montant est de nouveau disponible.',
+        updatedAt: new Date(),
+      })
+      .where(eq(withdrawal.id, row.id));
+  }
+  return status;
+}
+
+async function sendSaspayPayout(withdrawalId: string) {
+  if (!saspayEnabled()) {
+    await failWithdrawal(
+      withdrawalId,
+      'Les retraits sont momentanément indisponibles.'
+    );
+    return { error: 'not-configured' as const };
+  }
+  const row = await db.query.withdrawal.findFirst({
+    where: (table, { eq: equals }) => equals(table.id, withdrawalId),
+    columns: {
+      id: true,
+      status: true,
+      netAmount: true,
+      currency: true,
+      payoutOperator: true,
+      payoutPhone: true,
+      payoutReference: true,
+      requestedByUserId: true,
+      personalityId: true,
+    },
+  });
+  if (!row || row.status !== 'pending') {
+    return { error: 'not-found' as const };
+  }
+  if (row.payoutReference) {
+    await syncWithdrawal(row.id);
+    return { ok: true as const };
+  }
+  const phone = row.payoutPhone ? fromStoredPhone(row.payoutPhone) : null;
+  const country = phone ? phoneCountry(phone.iso) : null;
+  const msisdn = phone && country ? `${country.dial}${phone.national}` : null;
+  const method =
+    row.payoutOperator && phone
+      ? saspayPayoutMethod(row.payoutOperator, phone.iso)
+      : null;
+  if (!(phone && country && msisdn && method)) {
+    await failWithdrawal(
+      withdrawalId,
+      'Ce numéro ne peut pas recevoir de versement.'
+    );
+    return { error: 'invalid-phone' as const };
+  }
+  if (row.currency !== 'XAF') {
+    const message = 'La devise ne correspond pas au pays du numéro.';
+    await failWithdrawal(withdrawalId, message);
+    return { error: 'payout-failed' as const, message };
+  }
+  const account = await db.query.user.findFirst({
+    where: (table, { eq: equals }) => equals(table.id, row.requestedByUserId),
+    columns: { email: true, name: true },
+  });
+  if (!account) {
+    await failWithdrawal(withdrawalId, 'Compte introuvable.');
+    return { error: 'not-found' as const };
+  }
+  const names = splitCustomerName(account.name);
+  let payoutId: string;
+  try {
+    const payout = await initializeSaspayPayout({
+      idempotencyKey: row.id,
+      amount: row.netAmount,
+      currency: row.currency,
+      country: phone.iso,
+      method,
+      msisdn,
+      description: 'Retrait AuraSpot',
+      customer: {
+        email: account.email,
+        first_name: names.first_name,
+        last_name: names.last_name,
+        phone: `+${msisdn}`,
+      },
+      metadata: {
+        withdrawal_id: row.id,
+        personality_id: row.personalityId,
+      },
+    });
+    payoutId = payout.id;
+  } catch (error) {
+    if (error instanceof SaspayError && error.uncertain) {
+      return { error: 'payout-unknown' as const, message: error.message };
+    }
+    const message =
+      error instanceof SaspayError ? error.message : 'Le versement a échoué.';
+    await failWithdrawal(withdrawalId, message);
+    return { error: 'payout-failed' as const, message };
+  }
+  await db
+    .update(withdrawal)
+    .set({ payoutReference: payoutId, updatedAt: new Date() })
+    .where(and(eq(withdrawal.id, row.id), eq(withdrawal.status, 'pending')));
+  await syncWithdrawal(row.id).catch(() => null);
+  return { ok: true as const };
+}
+
 export const requestWithdrawal = async (input: {
   slug: string;
   userId: string;
@@ -1024,6 +1396,25 @@ export const requestWithdrawal = async (input: {
     return { error: 'invalid-amount' as const };
   }
 
+  const pending = await db.query.withdrawal.findFirst({
+    where: (table, { and: also, eq: equals }) =>
+      also(
+        equals(table.personalityId, page.personality.id),
+        equals(table.status, 'pending')
+      ),
+    columns: { id: true, grossAmount: true },
+  });
+  if (pending) {
+    if (pending.grossAmount !== input.grossAmount) {
+      return { error: 'already-pending' as const };
+    }
+    const sent = await sendSaspayPayout(pending.id);
+    if ('error' in sent && sent.error) {
+      return sent;
+    }
+    return withdrawalResult(pending.id);
+  }
+
   const inserted = await db
     .insert(withdrawal)
     .values({
@@ -1038,17 +1429,16 @@ export const requestWithdrawal = async (input: {
       payoutOperator: input.payoutOperator,
       payoutPhone: `+${payout.msisdn}`,
     })
-    .returning({
-      id: withdrawal.id,
-      status: withdrawal.status,
-      netAmount: withdrawal.netAmount,
-      commissionAmount: withdrawal.commissionAmount,
-    });
+    .returning({ id: withdrawal.id });
   const row = inserted[0];
   if (!row) {
     return { error: 'invalid-amount' as const };
   }
-  return { withdrawal: row };
+  const sent = await sendSaspayPayout(row.id);
+  if ('error' in sent && sent.error) {
+    return sent;
+  }
+  return withdrawalResult(row.id);
 };
 
 export const applyPayoutEvent = async (input: {
@@ -1439,40 +1829,14 @@ export const topSupportedPersonalityIds = async (
   return rows.map((row) => row.personalityId);
 };
 
-// The admin paid the net amount by hand (MoMo / Airtel transfer) or refused
-// the request. Same ledger rules as the payout webhook: paid writes the fee
-// and the withdrawal; refused writes nothing, so the amount is available
-// again. The person who asked is told by email.
-export const reviewWithdrawal = async (input: {
+// Payouts leave through SasPay as soon as they are requested. Confirming one
+// here would pay twice, or write the ledger before the money moves.
+export const reviewWithdrawal = (_input: {
   withdrawalId: string;
   reviewerId: string;
   decision: 'paid' | 'refused';
   reference?: string;
   note?: string;
 }) => {
-  const status = input.decision === 'paid' ? 'success' : 'cancelled';
-  const result = await applyPayoutEvent({
-    eventId: `admin:${input.withdrawalId}:${status}`,
-    withdrawalId: input.withdrawalId,
-    status,
-  });
-  if ('error' in result) {
-    return result;
-  }
-  if (result.duplicate) {
-    return { ok: true as const, duplicate: true as const };
-  }
-  await db
-    .update(withdrawal)
-    .set({
-      payoutReference: input.decision === 'paid' ? input.reference : null,
-      reviewNote: input.decision === 'refused' ? input.note : null,
-      reviewedByUserId: input.reviewerId,
-      reviewedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(withdrawal.id, input.withdrawalId));
-  // The review is saved even if the email fails.
-  await notifyWithdrawalReviewed(input.withdrawalId).catch(() => null);
-  return { ok: true as const, duplicate: false as const };
+  return { error: 'automatic' as const };
 };

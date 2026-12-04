@@ -14,8 +14,9 @@ describe('canTransition', () => {
     }
   });
 
-  test('credits a Nyole payment paid after we expired it', () => {
+  test('credits a hosted checkout paid after we expired it', () => {
     expect(canTransition('nyole', 'cancelled', 'success')).toBe(true);
+    expect(canTransition('saspay', 'cancelled', 'success')).toBe(true);
   });
 
   test('never revives an expired mobile money payment', () => {

@@ -4,6 +4,7 @@ import {
 } from '@/components/forms/aura-fields';
 import MobileMoneyCheckout from '@/components/forms/mobile-money-checkout';
 import NyolePending from '@/components/forms/nyole-pending';
+import SaspayCheckout from '@/components/forms/saspay-checkout';
 import ShareSupportCard from '@/components/forms/share-support-card';
 import PersonalityPageShell from '@/components/personality-page-shell';
 import { auth } from '@/lib/auth';
@@ -11,11 +12,8 @@ import { formatFcfa } from '@/lib/money';
 import { shareCardHeadline } from '@/lib/share-card';
 import { cn } from '@/lib/utils';
 import { getCheckout } from '@/server/db/utils/support';
-import {
-  configuredOperators,
-  isMobileMoneyOperator,
-} from '@/server/payments/mobile-money';
-import { nyoleEnabled } from '@/server/payments/nyole';
+import { isMobileMoneyOperator } from '@/server/payments/mobile-money';
+import { saspayEnabled } from '@/server/payments/saspay';
 import { CheckCircle2, Clock, XCircle } from 'lucide-react';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -69,10 +67,9 @@ export default async function CheckoutPage({ params }: PageProps) {
   const status = STATUS[checkout.status];
   const awaitingApproval =
     isMobileMoneyOperator(checkout.provider) && checkout.status === 'pending';
-  const offers = configuredOperators();
-  const nyole = nyoleEnabled();
-  const hasMethods = offers.length > 0 || nyole;
-  // Provider not chosen yet: the form replaces the "pending" notice.
+  const saspay = saspayEnabled();
+  // Provider not chosen yet: SasPay opens its page. Older payments that
+  // already left for an operator keep their own screen.
   const choosing = checkout.canPay;
   const canRetry =
     checkout.status === 'failed' || checkout.status === 'cancelled';
@@ -108,12 +105,25 @@ export default async function CheckoutPage({ params }: PageProps) {
           </p>
         )}
 
-        {((choosing && hasMethods) || awaitingApproval) && (
+        {((saspay && choosing) || checkout.saspayAction) && (
+          <SaspayCheckout
+            paymentId={checkout.id}
+            action={checkout.saspayAction}
+          />
+        )}
+
+        {choosing && !saspay && (
+          <p className={cn(AURA_NOTICE, 'text-center text-muted-foreground')}>
+            Le paiement est momentanément indisponible. Réessayez plus tard.
+          </p>
+        )}
+
+        {awaitingApproval && (
           <MobileMoneyCheckout
             paymentId={checkout.id}
-            awaitingApproval={awaitingApproval}
-            offers={offers}
-            nyole={nyole}
+            awaitingApproval
+            offers={[]}
+            nyole={false}
           />
         )}
 
@@ -123,13 +133,6 @@ export default async function CheckoutPage({ params }: PageProps) {
             action={checkout.nyoleAction}
             retryHref={`/support/${checkout.personalitySlug}`}
           />
-        )}
-
-        {choosing && !hasMethods && (
-          <p className={cn(AURA_NOTICE, 'text-center text-muted-foreground')}>
-            Le paiement mobile est momentanément indisponible. Réessayez plus
-            tard.
-          </p>
         )}
 
         {canRetry && (

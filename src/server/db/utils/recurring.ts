@@ -1,10 +1,5 @@
 import { SUPPORT_CURRENCY } from '@/lib/money';
-import { fromStoredPhone } from '@/lib/phone-countries';
 import { canReceiveSupport } from '@/lib/support-eligibility';
-import {
-  isMobileMoneyOperator,
-  operatorServes,
-} from '@/server/payments/mobile-money';
 import { and, eq, isNotNull, lte } from 'drizzle-orm';
 import { db } from '../db';
 import { link, payment, recurringSupport, support } from '../schema';
@@ -13,15 +8,15 @@ import {
   RENEWAL_RETRY_DAYS,
   applyPaymentEvent,
   insertPendingPayment,
-  startMobileMoneyPayment,
   syncPayment,
 } from './support';
 import { sendDedicationDigests } from './support-emails';
 import { activeGoalId, closeExpiredGoals } from './support-goal';
 
-// Mobile money cannot debit a wallet without the payer's PIN, so a monthly
-// support is renewed by *requesting* a payment each month: a USSD push to
-// the number that paid last time, plus an email with a checkout link.
+// Mobile money cannot debit a wallet without the payer's PIN. A monthly
+// support is renewed by opening a SasPay checkout and emailing the link.
+// The payer approves it there; the money lands in the SasPay wallet that
+// funds automatic withdrawals.
 
 // Pending payments older than this are closed (abandoned checkout, request
 // never approved). Their plan then retries or is cancelled.
@@ -115,34 +110,10 @@ async function renewPlan(plan: {
     return false;
   }
   const checkout = await insertPendingPayment(supportRow.id, plan.amount);
-
-  let pushSent = false;
-  const stored = plan.payerPhone ? fromStoredPhone(plan.payerPhone) : null;
-  if (
-    stored &&
-    plan.payerOperator &&
-    isMobileMoneyOperator(plan.payerOperator) &&
-    operatorServes(plan.payerOperator, stored.iso)
-  ) {
-    // A refused request marks the payment failed, which schedules a retry.
-    const result = await startMobileMoneyPayment({
-      paymentId: checkout.paymentId,
-      operator: plan.payerOperator,
-      country: stored.iso,
-      phone: stored.national,
-    });
-    pushSent = 'ok' in result;
-    if (!pushSent) {
-      // Refused (e.g. number no longer valid): the payment is failed and a
-      // retry is scheduled, so there is nothing to pay by link right now.
-      return true;
-    }
-  }
-
   await notifyRenewalRequested({
     planId: plan.id,
     checkoutPath: checkout.checkoutPath,
-    pushSent,
+    pushSent: false,
   }).catch(() => null);
   return true;
 }

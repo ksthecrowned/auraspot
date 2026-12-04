@@ -22,7 +22,7 @@ import { type FormEvent, useState } from 'react';
 type PageData = RouterOutputs['support']['withdrawalPage'];
 
 const STATUS = {
-  pending: { label: 'En attente', tone: 'bg-muted text-muted-foreground' },
+  pending: { label: 'En cours', tone: 'bg-muted text-muted-foreground' },
   success: {
     label: 'Versé',
     tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
@@ -136,7 +136,7 @@ export default function RequestWithdrawalForm({ page }: { page: PageData }) {
           </div>
           <PhoneField
             label={`Numéro ${OPERATOR_LABEL[operator]}`}
-            hint="Le numéro qui recevra l’argent. Il doit être à votre nom."
+            hint="Le montant net part tout de suite sur ce numéro. Il doit être à votre nom."
             countries={COUNTRY_ISOS}
             country={country}
             onCountryChange={setCountry}
@@ -153,7 +153,7 @@ export default function RequestWithdrawalForm({ page }: { page: PageData }) {
           {requestWithdrawal.isPending ? (
             <Loader2 className="size-4 animate-spin" />
           ) : (
-            'Demander le retrait'
+            'Retirer'
           )}
         </button>
       </form>

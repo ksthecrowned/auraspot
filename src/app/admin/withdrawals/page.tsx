@@ -1,4 +1,3 @@
-import { WithdrawalReview } from '@/components/admin/withdrawal-review';
 import { formatFcfa } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { api } from '@/trpc/server';
@@ -71,9 +70,11 @@ function WithdrawalItem({ item }: { item: Withdrawal }) {
       </p>
 
       {item.status === 'pending' ? (
-        <div className="mt-4">
-          <WithdrawalReview withdrawalId={item.id} />
-        </div>
+        <p className="mt-3 text-muted-foreground text-xs">
+          {item.payoutReference
+            ? `Versement en cours · ${item.payoutReference}`
+            : 'En attente de confirmation auprès de SasPay.'}
+        </p>
       ) : (
         <div className="mt-3 text-muted-foreground text-xs">
           {item.payoutReference && <p>Référence : {item.payoutReference}</p>}
@@ -105,8 +106,8 @@ export default async function AdminWithdrawalsPage({
     <>
       <h1 className="font-cal text-4xl">Retraits</h1>
       <p className="mt-3 text-muted-foreground text-sm">
-        Versez le montant net sur le numéro indiqué, puis enregistrez la
-        référence du transfert. Un refus rend le montant de nouveau disponible.
+        Les retraits partent automatiquement par Mobile Money. Cette page suit
+        leur état.
       </p>
 
       <nav className="mt-6 flex gap-2" aria-label="Filtrer les retraits">

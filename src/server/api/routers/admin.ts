@@ -168,26 +168,17 @@ export const adminRouter = createTRPCRouter({
   reviewWithdrawal: adminProcedure
     .input(ReviewWithdrawalSchema)
     .mutation(async ({ ctx, input }) => {
-      const result = await reviewWithdrawal({
+      await reviewWithdrawal({
         withdrawalId: input.withdrawalId,
         reviewerId: ctx.user.id,
         decision: input.decision,
         reference: input.reference,
         note: input.note,
       });
-      if ('error' in result) {
-        if (result.error === 'invalid-transition') {
-          throw new TRPCError({
-            code: 'CONFLICT',
-            message: 'Cette demande a déjà été traitée.',
-          });
-        }
-        throw new TRPCError({
-          code: 'NOT_FOUND',
-          message: 'Cette demande est introuvable.',
-        });
-      }
-      return { ok: true };
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Les retraits sont versés automatiquement.',
+      });
     }),
 
   reports: adminProcedure.query(() => {
